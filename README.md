@@ -6,7 +6,7 @@
 유튜브·게임 같은 앱 위에 흐림 막을 씌웁니다. 다시 멀어지면 화면이 돌아옵니다.
 경고 알림을 띄우는 데서 그치지 않고, **보던 화면이 흐려지니 아이가 스스로 물러나게 됩니다.**
 
-> 🔗 **브라우저에서 바로 체험하기:** `https://<github-id>.github.io/eyeguard/`
+> 🔗 **브라우저에서 바로 체험하기:** [https://qhrtn002-design.github.io/eyeguard/](https://qhrtn002-design.github.io/eyeguard/)
 > (노트북·휴대폰 카메라 허용 후 얼굴을 가까이 대 보세요)
 
 <!-- 시연 GIF를 docs/demo.gif로 넣고 아래 줄의 주석을 풀어 주세요 -->
