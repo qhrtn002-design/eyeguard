@@ -47,6 +47,8 @@ class GuardService : LifecycleService() {
     data class Reading(
         val cm: Float? = null,      // 보정 적용된 거리
         val rawCm: Float? = null,   // 보정 전 거리 (30cm 보정에 사용)
+        val source: Source? = null, // 홍채로 쟀는지, 두 눈 사이 거리로 대신 쟀는지
+        val learnProgress: Float = 0f, // 두 눈 사이 비율 학습 진행률
         val watching: Boolean = false,
         val blurring: Boolean = false,
     )
@@ -82,7 +84,7 @@ class GuardService : LifecycleService() {
         prefs = Prefs(this)
         overlay = BlurOverlay(this) { prefs.thresholdCm }
         watcher = ForegroundAppWatcher(this)
-        analyzer = FaceDistanceAnalyzer(this, ::onRaw)
+        analyzer = FaceDistanceAnalyzer(this, prefs, ::onRaw)
         excluded = setOfNotNull(packageName, "com.android.systemui", homePackage())
 
         try {
@@ -131,10 +133,10 @@ class GuardService : LifecycleService() {
     }
 
     /** 메인 스레드에서 호출된다. */
-    private fun onRaw(raw: Float?) {
+    private fun onRaw(estimate: Estimate?) {
         if (!cameraOn) return
         val now = SystemClock.elapsedRealtime()
-        if (raw == null) {
+        if (estimate == null) {
             // 얼굴을 1초 이상 못 찾으면 흐림 해제
             if (now - lastSeen > 1000) {
                 smoothedRaw = null
@@ -144,6 +146,7 @@ class GuardService : LifecycleService() {
             return
         }
         lastSeen = now
+        val raw = estimate.cm
         val s = smoothedRaw?.let { it + 0.35f * (raw - it) } ?: raw
         smoothedRaw = s
         val cm = s * prefs.calibration
@@ -151,7 +154,10 @@ class GuardService : LifecycleService() {
         val t = ((prefs.thresholdCm - cm) / 10f).coerceIn(0f, 1f)
         val level = if (blurAllowed) t else 0f
         overlay.setLevel(level)
-        reading.value = Reading(cm, s, watching = true, blurring = level > 0f)
+        reading.value = Reading(
+            cm, s, estimate.source, analyzer.learnProgress,
+            watching = true, blurring = level > 0f,
+        )
     }
 
     private fun startCamera() {

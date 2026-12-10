@@ -16,6 +16,8 @@ import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
 
 /**
  * 전면 카메라 프레임에서 홍채 지름을 재서 화면-얼굴 거리(cm)를 추정한다.
@@ -26,11 +28,15 @@ import kotlin.math.max
  * 그래서 나이를 고르거나 자로 30cm를 맞추는 보정 없이도 거리를 잴 수 있다.
  * (예전 방식인 두 눈 사이 거리는 어린이 52mm, 어른 63mm처럼 차이가 커서 보정이 꼭 필요했다.)
  *
+ * 찡그림·안경 반사·어두움으로 홍채를 믿기 어려운 프레임은 [DistanceEstimator]가
+ * 스스로 배운 두 눈 사이 비율로 대신 잰다.
+ *
  * 결과(보정 전 원시값, 얼굴이 없으면 null)는 메인 스레드로 전달된다.
  */
 class FaceDistanceAnalyzer(
     context: Context,
-    private val onResult: (Float?) -> Unit,
+    private val prefs: Prefs,
+    private val onResult: (Estimate?) -> Unit,
 ) : ImageAnalysis.Analyzer {
 
     /** 초점거리 ÷ 센서 긴 변 길이. 카메라 정보로 채우고, 없으면 일반적인 전면 카메라 값을 쓴다. */
@@ -41,6 +47,11 @@ class FaceDistanceAnalyzer(
     private var landmarker: FaceLandmarker? = null
     private var failed = false
     private var lastRun = 0L
+    private val estimator = DistanceEstimator(prefs.eyeIrisRatio, prefs.eyeIrisSamples)
+    private var savedSamples = estimator.samples
+
+    /** 두 눈 사이 비율 학습 진행률 0~1 (화면 표시용) */
+    val learnProgress: Float get() = estimator.progress
 
     override fun analyze(image: ImageProxy) {
         val now = SystemClock.elapsedRealtime()
@@ -50,7 +61,7 @@ class FaceDistanceAnalyzer(
         }
         lastRun = now
 
-        val cm = try {
+        val estimate = try {
             measure(image, now)
         } catch (e: Exception) {
             Log.w(TAG, "analyze failed", e)
@@ -58,10 +69,11 @@ class FaceDistanceAnalyzer(
         } finally {
             image.close()
         }
-        main.post { onResult(cm) }
+        saveLearningIfNeeded()
+        main.post { onResult(estimate) }
     }
 
-    private fun measure(image: ImageProxy, timestampMs: Long): Float? {
+    private fun measure(image: ImageProxy, timestampMs: Long): Estimate? {
         val lm = obtainLandmarker() ?: return null
         val frame = upright(image.toBitmap(), image.imageInfo.rotationDegrees)
         val result = lm.detectForVideo(BitmapImageBuilder(frame).build(), timestampMs)
@@ -70,15 +82,55 @@ class FaceDistanceAnalyzer(
 
         val w = frame.width.toFloat()
         val h = frame.height.toFloat()
+        val right = irisDiameter(points, RIGHT_IRIS, w, h)
+        val left = irisDiameter(points, LEFT_IRIS, w, h)
         // 고개를 돌리면 먼 쪽 눈의 홍채가 납작해 보이므로 두 눈 중 큰 쪽을 쓴다
-        val irisPx = max(
-            irisDiameter(points, RIGHT_IRIS, w, h),
-            irisDiameter(points, LEFT_IRIS, w, h),
-        )
-        if (irisPx < 2f) return null
+        val irisPx = max(right, left)
+        if (irisPx <= 0f) return null
 
-        val focalPx = focalRatio * max(w, h)
-        return focalPx * IRIS_MM / irisPx / 10f
+        return estimator.estimate(
+            EyeFrame(
+                irisPx = irisPx,
+                irisAgreement = min(right, left) / irisPx,
+                eyeOpenness = min(
+                    openness(points, RIGHT_EYE, w, h),
+                    openness(points, LEFT_EYE, w, h),
+                ),
+                eyeGapPx = eyeGap(points, w, h),
+                focalPx = focalRatio * max(w, h),
+            )
+        )
+    }
+
+    /** 눈의 '세로 ÷ 가로' 비율. 또렷이 뜨면 0.25~0.35, 찡그리거나 감으면 0에 가깝다. */
+    private fun openness(p: List<NormalizedLandmark>, eye: IntArray, w: Float, h: Float): Float {
+        val (outer, inner, upper, lower) = eye.toList()
+        val width = hypot((p[outer].x() - p[inner].x()) * w, (p[outer].y() - p[inner].y()) * h)
+        val height = hypot((p[upper].x() - p[lower].x()) * w, (p[upper].y() - p[lower].y()) * h)
+        return if (width > 0f) height / width else 0f
+    }
+
+    /**
+     * 두 홍채 중심 사이 거리. 랜드마크의 z(깊이)는 x와 같은 척도라서 함께 쓰면
+     * 고개를 옆으로 돌려 눈 사이가 좁아 보이는 것을 대부분 되돌릴 수 있다.
+     */
+    private fun eyeGap(p: List<NormalizedLandmark>, w: Float, h: Float): Float {
+        val a = p[RIGHT_IRIS]
+        val b = p[LEFT_IRIS]
+        val dx = (a.x() - b.x()) * w
+        val dy = (a.y() - b.y()) * h
+        val dz = (a.z() - b.z()) * w
+        return sqrt(dx * dx + dy * dy + dz * dz)
+    }
+
+    /** 배운 비율을 가끔 저장해서 앱을 다시 켜도 처음부터 배우지 않게 한다. */
+    private fun saveLearningIfNeeded() {
+        val n = estimator.samples
+        if (n - savedSamples >= 20 || (n >= DistanceEstimator.MIN_SAMPLES && savedSamples < DistanceEstimator.MIN_SAMPLES)) {
+            prefs.eyeIrisRatio = estimator.ratio
+            prefs.eyeIrisSamples = n
+            savedSamples = n
+        }
     }
 
     /**
@@ -130,12 +182,13 @@ class FaceDistanceAnalyzer(
         private const val MODEL = "face_landmarker.task"
         const val DEFAULT_FOCAL_RATIO = 0.75f
 
-        /** 사람 홍채의 평균 가로 지름(mm). 개인차는 대략 ±0.5mm. */
-        const val IRIS_MM = 11.7f
-
         // MediaPipe 얼굴 랜드마크 478개 중 홍채: 468~472(한쪽 눈), 473~477(다른 쪽 눈)
         private const val RIGHT_IRIS = 468
         private const val LEFT_IRIS = 473
         private const val IRIS_LAST = 477
+
+        // 눈 윤곽: 바깥 눈꼬리, 안쪽 눈꼬리, 윗눈꺼풀 가운데, 아랫눈꺼풀 가운데
+        private val RIGHT_EYE = intArrayOf(33, 133, 159, 145)
+        private val LEFT_EYE = intArrayOf(263, 362, 386, 374)
     }
 }

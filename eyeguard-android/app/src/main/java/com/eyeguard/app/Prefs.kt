@@ -20,6 +20,15 @@ class Prefs(context: Context) {
         get() = sp.getFloat("calibrationIris", 1f)
         set(v) = sp.edit().putFloat("calibrationIris", v).apply()
 
+    /** 자동으로 배운 '두 눈 사이 거리 ÷ 홍채 지름' 비율. 0이면 아직 못 배움 */
+    var eyeIrisRatio: Float
+        get() = sp.getFloat("eyeIrisRatio", 0f)
+        set(v) = sp.edit().putFloat("eyeIrisRatio", v).apply()
+
+    var eyeIrisSamples: Int
+        get() = sp.getInt("eyeIrisSamples", 0)
+        set(v) = sp.edit().putInt("eyeIrisSamples", v).apply()
+
     /** 켜면 홈 화면을 뺀 모든 앱에서 작동 */
     var allApps: Boolean
         get() = sp.getBoolean("allApps", false)

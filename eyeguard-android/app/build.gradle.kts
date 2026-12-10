@@ -53,4 +53,6 @@ dependencies {
 
     // 얼굴 랜드마크 478개(홍채 포함) 인식. 모델(assets/face_landmarker.task)이 앱 안에 있어 오프라인으로 동작
     implementation("com.google.mediapipe:tasks-vision:1.3.0")
+
+    testImplementation("junit:junit:4.13.2")
 }

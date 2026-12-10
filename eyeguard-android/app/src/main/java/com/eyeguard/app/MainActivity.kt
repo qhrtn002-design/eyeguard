@@ -157,7 +157,14 @@ class MainActivity : AppCompatActivity() {
             }
             else -> {
                 tvDistance.text = "${r.cm.roundToInt()}cm"
-                tvStatus.text = if (r.cm < prefs.thresholdCm) "너무 가까워요 (이 화면에서는 흐려지지 않아요)" else "좋은 거리예요"
+                val state = if (r.cm < prefs.thresholdCm) "너무 가까워요 (이 화면에서는 흐려지지 않아요)" else "좋은 거리예요"
+                val how = when (r.source) {
+                    Source.IRIS -> "홍채로 측정"
+                    Source.EYES -> if (r.learnProgress >= 1f) "눈 사이 거리로 측정"
+                        else "눈 사이 거리로 측정 · 얼굴 익히는 중 ${(r.learnProgress * 100).roundToInt()}%"
+                    null -> null
+                }
+                tvStatus.text = if (how != null) "$state\n$how" else state
             }
         }
     }
