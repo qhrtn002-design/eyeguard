@@ -28,6 +28,7 @@
 | 폴더 | 내용 | 기술 |
 |---|---|---|
 | [`eyeguard/`](eyeguard/) | 웹 데모. 브라우저에서 거리 측정과 흐림 효과를 체험 | MediaPipe Face Landmarker (WASM) |
+| [`tests/`](tests/) | 웹 거리 계산 로직 테스트 (`node --test tests/`) | Node.js 내장 테스트 |
 | [`eyeguard-android/`](eyeguard-android/) | 안드로이드 앱. 선택한 앱을 쓰는 동안 다른 앱 위에 흐림 막을 씌움 | Kotlin, CameraX, MediaPipe Face Landmarker |
 
 ### 안드로이드 앱 동작 방식
@@ -59,8 +60,8 @@
 
 ## 앞으로 할 일
 
-- [x] 보정 없이도 정확한 거리 추정 (홍채 기반, 안드로이드)
-- [ ] 웹 데모에도 홍채 기반 측정 적용
+- [x] 보정 없이도 정확한 거리 추정 (홍채 기반, 안드로이드·웹)
+- [x] 홍채가 불안정할 때 스스로 배운 두 눈 사이 비율로 대체 측정 (안드로이드·웹)
 - [ ] 자세 감지: 누워서 보기, 고개 숙여 보기
 - [ ] 보호자 리포트: 하루 근거리 사용 시간, 평균 거리
 - [ ] Google Play 출시

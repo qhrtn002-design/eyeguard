@@ -44,6 +44,8 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 .pill.near{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
 .pill.idle{background:var(--line);color:var(--muted)}
 
+.how{margin:-8px 4px 0;font-size:.8rem;color:var(--muted);min-height:1.4em}
+
 /* 읽기 화면 */
 #content{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;transition:filter .25s linear}
 #content h1{font-family:var(--font-display);font-weight:400;font-size:1.9rem;margin:0 0 4px;text-wrap:balance}
@@ -104,6 +106,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
     </div>
     <div class="pill idle" id="state">얼굴 찾는 중</div>
   </div>
+  <div class="how" id="how"></div>
 
   <article id="content">
     <h1>달빛 도서관의 작은 여우</h1>
@@ -135,7 +138,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 <div class="sheet">
   <div class="sheet-in">
     <label for="th">기준 거리 <input type="range" id="th" min="20" max="45" step="1" value="30"><output id="thOut">30cm</output></label>
-    <button class="btn" id="calib" title="휴대폰을 얼굴에서 정확히 30cm 떨어뜨리고 누르세요">30cm 보정</button>
+    <button class="btn" id="calib" title="선택 사항: 브라우저는 카메라 화각을 알려주지 않아서 평균값으로 계산해요. 얼굴과 화면을 자로 정확히 30cm 떨어뜨리고 누르면 이 카메라에 맞춰져요">30cm 보정 (선택)</button>
     <button class="btn" id="togglePrev">카메라 보기</button>
     <button class="btn" id="pause">일시정지</button>
   </div>
@@ -143,8 +146,10 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline
 
 <script type="module">
 import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+import { DistanceEstimator, measureFrame, MIN_SAMPLES } from "./estimator.js";
 
-const IRIS_MM = 11.7;          // 사람 홍채 지름은 나이·성별과 무관하게 거의 일정 (약 11.7mm)
+// 거리는 홍채 지름(약 11.7mm, 나이 무관)으로 재고, 찡그림·안경 반사 등으로 홍채를 믿기 어려우면
+// 스스로 배운 두 눈 사이 비율로 대신 잰다. 자세한 규칙은 estimator.js
 const DEFAULT_HFOV = 63;       // 휴대폰 전면 카메라 평균 수평 화각(도) — 보정 전 추정값
 const MAX_BLUR = 16;           // px
 const $ = id => document.getElementById(id);
@@ -156,7 +161,9 @@ const store = {
 
 let threshold = Number(store.get("eg.th")) || 30;
 let focalScale = Number(store.get("eg.focal")) || 0;  // 보정된 초점거리(영상 너비 대비 비율)
-let landmarker, smoothed = null, lastIrisPx = 0, lastW = 0, paused = false, lastSeen = 0, lastTs = -1;
+let landmarker, smoothed = null, lastRaw = 0, paused = false, lastSeen = 0, lastTs = -1;
+const estimator = new DistanceEstimator(Number(store.get("eg.ratio")) || 0, Number(store.get("eg.ratioN")) || 0);
+let savedSamples = estimator.samples;
 
 $("th").value = threshold;
 updateThresholdUI();
@@ -197,12 +204,12 @@ function focalPx(w){
   return w / (2 * Math.tan((DEFAULT_HFOV * Math.PI / 180) / 2));
 }
 
-function irisDiameterPx(lm, w, h){
-  // 왼쪽 홍채 468~472, 오른쪽 473~477 (중심 + 상하좌우 가장자리)
-  const d = (a,b) => Math.hypot((lm[a].x - lm[b].x) * w, (lm[a].y - lm[b].y) * h);
-  const left  = Math.max(d(469,471), d(470,472));
-  const right = Math.max(d(474,476), d(475,477));
-  return Math.max(left, right); // 고개를 돌려도 덜 찌그러진 쪽을 사용
+/** 배운 비율을 가끔 저장해서 다시 열어도 처음부터 배우지 않게 한다 */
+function saveLearning(){
+  const n = estimator.samples;
+  if (n - savedSamples >= 20 || (n >= MIN_SAMPLES && savedSamples < MIN_SAMPLES)) {
+    store.set("eg.ratio", estimator.ratio); store.set("eg.ratioN", n); savedSamples = n;
+  }
 }
 
 function loop(){
@@ -213,19 +220,21 @@ function loop(){
   lastTs = now;
   const res = landmarker.detectForVideo(video, now);
   const w = video.videoWidth, h = video.videoHeight;
-  if (res.faceLandmarks && res.faceLandmarks.length && res.faceLandmarks[0].length > 477) {
-    const iris = irisDiameterPx(res.faceLandmarks[0], w, h);
-    lastIrisPx = iris; lastW = w; lastSeen = now;
-    const cm = focalPx(w) * IRIS_MM / iris / 10;
-    smoothed = smoothed == null ? cm : smoothed + 0.3 * (cm - smoothed);
-    render(smoothed);
+  const f = measureFrame(res.faceLandmarks?.[0], w, h, focalPx(w));
+  const e = f && estimator.estimate(f);
+  if (e) {
+    saveLearning();
+    lastRaw = e.cm; lastSeen = now;
+    smoothed = smoothed == null ? e.cm : smoothed + 0.3 * (e.cm - smoothed);
+    render(smoothed, e.source);
   } else if (now - lastSeen > 800) {
     smoothed = null; render(null);
   }
 }
 
-function render(cm){
+function render(cm, source){
   const content = $("content");
+  $("how").textContent = cm == null ? "" : describe(source);
   if (cm == null) {
     $("dist").innerHTML = "--<small>cm</small>";
     $("state").className = "pill idle"; $("state").textContent = "얼굴 없음";
@@ -243,6 +252,13 @@ function render(cm){
   $("state").textContent = near ? "너무 가까워요" : "좋은 거리";
 }
 
+function describe(source){
+  const how = source === "iris" ? "홍채로 측정"
+    : estimator.learned ? "눈 사이 거리로 측정"
+    : `눈 사이 거리로 측정 · 얼굴 익히는 중 ${Math.round(estimator.progress * 100)}%`;
+  return focalScale ? how : how + " · 카메라 화각은 평균값 (30cm 보정하면 더 정확)";
+}
+
 function updateThresholdUI(){
   $("thOut").textContent = threshold + "cm";
   $("thLabel").textContent = threshold;
@@ -253,9 +269,13 @@ function updateThresholdUI(){
 $("th").oninput = e => { threshold = Number(e.target.value); store.set("eg.th", threshold); updateThresholdUI(); };
 
 $("calib").onclick = () => {
-  if (!lastIrisPx || performance.now() - lastSeen > 500) { flash($("calib"), "얼굴이 안 보여요"); return; }
-  // 지금 정확히 30cm라고 가정하고 초점거리를 역산
-  focalScale = (300 * lastIrisPx / IRIS_MM) / lastW;
+  if (!lastRaw || performance.now() - lastSeen > 500) { flash($("calib"), "얼굴이 안 보여요"); return; }
+  // 거리는 초점거리에 비례하므로, 지금이 정확히 30cm라고 보고 초점거리를 그만큼 고친다
+  const w = video.videoWidth;
+  const next = focalPx(w) * 30 / lastRaw / w;
+  const hfov = 2 * Math.atan(0.5 / next) * 180 / Math.PI;
+  if (hfov < 30 || hfov > 120) { flash($("calib"), "30cm가 맞나요?"); return; }
+  focalScale = next;
   store.set("eg.focal", focalScale);
   smoothed = 30;
   flash($("calib"), "보정 완료");
