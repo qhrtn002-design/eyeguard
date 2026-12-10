@@ -139,39 +139,41 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <RadioGroup
-            android:id="@+id/groupAge"
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="홍채 크기로 거리를 재서 따로 보정하지 않아도 돼요. 홍채 지름은 어린이와 어른이 거의 같아요."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:orientation="horizontal">
 
-            <RadioButton
-                android:id="@+id/radioChild"
+            <Button
+                android:id="@+id/btnCalibrate"
+                style="@style/Widget.Material3.Button.TonalButton"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="30cm 미세 조정 (선택)" />
+
+            <Button
+                android:id="@+id/btnResetCalibration"
+                style="@style/Widget.Material3.Button.TextButton"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="어린이" />
-
-            <RadioButton
-                android:id="@+id/radioAdult"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_marginStart="16dp"
-                android:text="어른" />
-        </RadioGroup>
-
-        <Button
-            android:id="@+id/btnCalibrate"
-            style="@style/Widget.Material3.Button.TonalButton"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginTop="8dp"
-            android:text="30cm 보정하기" />
+                android:layout_marginStart="8dp"
+                android:text="초기화" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="지키기를 켠 상태에서 자로 얼굴과 화면을 정확히 30cm 떨어뜨리고 누르세요. 사용할 아이가 직접 하면 가장 정확해요."
+            android:text="더 정확하게 하고 싶을 때만: 지키기를 켠 상태에서 자로 얼굴과 화면을 30cm 떨어뜨리고 누르세요."
             android:textColor="@color/muted"
             android:textSize="13sp" />
 

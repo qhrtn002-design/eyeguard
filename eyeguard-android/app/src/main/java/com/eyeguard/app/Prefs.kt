@@ -12,15 +12,13 @@ class Prefs(context: Context) {
         get() = sp.getInt("threshold", 30)
         set(v) = sp.edit().putInt("threshold", v).apply()
 
-    /** 어린이 모드면 두 눈 사이 거리를 작게 잡는다. */
-    var isChild: Boolean
-        get() = sp.getBoolean("child", true)
-        set(v) = sp.edit().putBoolean("child", v).apply()
-
-    /** '30cm 보정'으로 구한 배율. 기기별 카메라 차이와 개인 눈 사이 거리 차이를 함께 맞춘다. */
+    /**
+     * 선택 사항인 '30cm 미세 조정'으로 구한 배율. 기본값 1이면 홍채 크기만으로 잰다.
+     * 예전 두 눈 사이 거리 방식의 보정값("calibration")과 섞이지 않도록 새 키를 쓴다.
+     */
     var calibration: Float
-        get() = sp.getFloat("calibration", 1f)
-        set(v) = sp.edit().putFloat("calibration", v).apply()
+        get() = sp.getFloat("calibrationIris", 1f)
+        set(v) = sp.edit().putFloat("calibrationIris", v).apply()
 
     /** 켜면 홈 화면을 뺀 모든 앱에서 작동 */
     var allApps: Boolean
@@ -30,9 +28,6 @@ class Prefs(context: Context) {
     var targets: Set<String>
         get() = sp.getStringSet("targets", DEFAULT_TARGETS)!!.toSet()
         set(v) = sp.edit().putStringSet("targets", v).apply()
-
-    /** 평균 동공 간 거리(mm): 초등학생 약 52mm, 성인 약 63mm */
-    val ipdMm: Float get() = if (isChild) 52f else 63f
 
     companion object {
         val DEFAULT_TARGETS = setOf(

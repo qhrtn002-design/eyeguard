@@ -82,7 +82,7 @@ class GuardService : LifecycleService() {
         prefs = Prefs(this)
         overlay = BlurOverlay(this) { prefs.thresholdCm }
         watcher = ForegroundAppWatcher(this)
-        analyzer = FaceDistanceAnalyzer({ prefs.ipdMm }, ::onRaw)
+        analyzer = FaceDistanceAnalyzer(this, ::onRaw)
         excluded = setOfNotNull(packageName, "com.android.systemui", homePackage())
 
         try {
@@ -170,6 +170,8 @@ class GuardService : LifecycleService() {
                             ).build()
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    // MediaPipe에 넘기기 쉽도록 RGBA 비트맵으로 받는다
+                    .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
                     .setTargetRotation(displayRotation())
                     .build()
                 a.setAnalyzer(executor, analyzer)
@@ -239,7 +241,8 @@ class GuardService : LifecycleService() {
         cameraOn = false
         provider?.unbindAll()
         if (::overlay.isInitialized) overlay.setLevel(0f)
-        if (::analyzer.isInitialized) analyzer.close()
+        // 분석 중인 프레임이 끝난 뒤 같은 스레드에서 모델을 닫는다
+        if (::analyzer.isInitialized) executor.execute { analyzer.close() }
         executor.shutdown()
         super.onDestroy()
     }

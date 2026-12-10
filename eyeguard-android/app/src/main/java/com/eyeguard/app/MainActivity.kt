@@ -8,7 +8,6 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.widget.Button
-import android.widget.RadioGroup
 import android.widget.SeekBar
 import android.widget.TextView
 import android.widget.Toast
@@ -72,12 +71,11 @@ class MainActivity : AppCompatActivity() {
             })
         }
 
-        findViewById<RadioGroup>(R.id.groupAge).apply {
-            check(if (prefs.isChild) R.id.radioChild else R.id.radioAdult)
-            setOnCheckedChangeListener { _, id -> prefs.isChild = id == R.id.radioChild }
-        }
-
         findViewById<Button>(R.id.btnCalibrate).setOnClickListener { calibrate() }
+        findViewById<Button>(R.id.btnResetCalibration).setOnClickListener {
+            prefs.calibration = 1f
+            Toast.makeText(this, "미세 조정을 지우고 자동 측정으로 돌아왔어요", Toast.LENGTH_SHORT).show()
+        }
 
         findViewById<SwitchCompat>(R.id.switchAll).apply {
             isChecked = prefs.allApps
@@ -170,8 +168,14 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "지키기를 시작하고 얼굴이 인식된 상태에서 눌러 주세요", Toast.LENGTH_LONG).show()
             return
         }
-        prefs.calibration = 30f / raw
-        Toast.makeText(this, "보정했어요. 지금 거리를 30cm로 맞췄어요", Toast.LENGTH_SHORT).show()
+        val factor = 30f / raw
+        // 홍채 기반 측정은 원래 오차가 작으니, 크게 벗어나면 자를 잘못 댄 것으로 보고 막는다
+        if (factor !in 0.7f..1.4f) {
+            Toast.makeText(this, "자동 측정값(${raw.roundToInt()}cm)과 차이가 너무 커요. 30cm를 다시 확인해 주세요", Toast.LENGTH_LONG).show()
+            return
+        }
+        prefs.calibration = factor
+        Toast.makeText(this, "미세 조정했어요. 지금 거리를 30cm로 맞췄어요", Toast.LENGTH_SHORT).show()
     }
 
     /** 패키지 이름 → 앱 이름 */

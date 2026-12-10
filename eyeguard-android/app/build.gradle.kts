@@ -9,10 +9,20 @@ android {
 
     defaultConfig {
         applicationId = "com.eyeguard.app"
-        minSdk = 26
+        minSdk = 28  // MediaPipe tasks-vision 1.3.0이 Android 9 이상을 요구
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1-test"
+        versionCode = 2
+        versionName = "0.2-test"
+
+        // 실제 휴대폰은 ARM이라 에뮬레이터용 x86 라이브러리를 빼서 APK 크기를 절반 가까이 줄인다
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+        }
+    }
+
+    // MediaPipe가 모델 파일을 압축 없이 바로 읽을 수 있게 한다
+    androidResources {
+        noCompress += "task"
     }
 
     buildTypes {
@@ -41,6 +51,6 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
 
-    // 얼굴·눈 위치 인식 (모델이 앱 안에 포함되어 오프라인으로 동작)
-    implementation("com.google.mlkit:face-detection:16.1.7")
+    // 얼굴 랜드마크 478개(홍채 포함) 인식. 모델(assets/face_landmarker.task)이 앱 안에 있어 오프라인으로 동작
+    implementation("com.google.mediapipe:tasks-vision:1.3.0")
 }
