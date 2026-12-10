@@ -1,0 +1,246 @@
+package com.eyeguard.app
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.content.pm.ServiceInfo
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.display.DisplayManager
+import android.os.Build
+import android.os.PowerManager
+import android.os.SystemClock
+import android.util.Log
+import android.util.Size
+import android.view.Display
+import android.view.Surface
+import androidx.annotation.OptIn
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import androidx.camera.core.CameraInfo
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.resolutionselector.ResolutionSelector
+import androidx.camera.core.resolutionselector.ResolutionStrategy
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import java.util.concurrent.Executors
+import kotlin.math.max
+
+/**
+ * 상시 실행되는 감시 서비스.
+ * 1초마다 맨 앞 앱을 확인해서 선택한 앱(유튜브, 게임 등)일 때만 전면 카메라를 켜고,
+ * 얼굴이 기준 거리보다 가까우면 화면 전체에 뿌연 막을 씌운다.
+ */
+class GuardService : LifecycleService() {
+
+    data class Reading(
+        val cm: Float? = null,      // 보정 적용된 거리
+        val rawCm: Float? = null,   // 보정 전 거리 (30cm 보정에 사용)
+        val watching: Boolean = false,
+        val blurring: Boolean = false,
+    )
+
+    companion object {
+        private const val TAG = "EyeGuard"
+        private const val CHANNEL = "guard"
+        private const val NOTIF_ID = 1
+
+        val reading = MutableStateFlow(Reading())
+        val running = MutableStateFlow(false)
+
+        fun start(c: Context) = ContextCompat.startForegroundService(c, Intent(c, GuardService::class.java))
+        fun stop(c: Context) { c.stopService(Intent(c, GuardService::class.java)) }
+    }
+
+    private lateinit var prefs: Prefs
+    private lateinit var overlay: BlurOverlay
+    private lateinit var watcher: ForegroundAppWatcher
+    private lateinit var analyzer: FaceDistanceAnalyzer
+    private val executor = Executors.newSingleThreadExecutor()
+
+    private var provider: ProcessCameraProvider? = null
+    private var analysis: ImageAnalysis? = null
+    private var cameraOn = false
+    private var blurAllowed = false
+    private var smoothedRaw: Float? = null
+    private var lastSeen = 0L
+    private var excluded = emptySet<String>()
+
+    override fun onCreate() {
+        super.onCreate()
+        prefs = Prefs(this)
+        overlay = BlurOverlay(this) { prefs.thresholdCm }
+        watcher = ForegroundAppWatcher(this)
+        analyzer = FaceDistanceAnalyzer({ prefs.ipdMm }, ::onRaw)
+        excluded = setOfNotNull(packageName, "com.android.systemui", homePackage())
+
+        try {
+            ServiceCompat.startForeground(
+                this, NOTIF_ID, buildNotification(),
+                if (Build.VERSION.SDK_INT >= 30) ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA else 0
+            )
+        } catch (e: Exception) {
+            Log.e(TAG, "startForeground failed", e)
+            stopSelf()
+            return
+        }
+        running.value = true
+
+        lifecycleScope.launch {
+            while (isActive) {
+                tick()
+                delay(1000)
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        super.onStartCommand(intent, flags, startId)
+        // 시스템이 죽인 뒤 백그라운드에서 다시 켜면 카메라 권한이 막히므로 자동 재시작하지 않는다
+        return START_NOT_STICKY
+    }
+
+    private fun tick() {
+        val pkg = watcher.currentPackage()
+        val interactive = getSystemService(PowerManager::class.java).isInteractive
+        val isSelf = pkg == packageName
+        val isTarget = pkg != null && !isSelf &&
+            (if (prefs.allApps) pkg !in excluded else pkg in prefs.targets)
+
+        blurAllowed = interactive && isTarget
+        // 이 앱 설정 화면에서도 카메라를 켜서 거리 확인·보정을 할 수 있게 한다 (흐림은 안 함)
+        val watch = interactive && (isTarget || isSelf)
+
+        if (watch && !cameraOn) startCamera()
+        else if (!watch && cameraOn) stopCamera()
+
+        // 게임을 가로로 돌려도 얼굴이 똑바로 인식되도록 화면 회전을 반영
+        analysis?.targetRotation = displayRotation()
+        if (!blurAllowed) overlay.setLevel(0f)
+    }
+
+    /** 메인 스레드에서 호출된다. */
+    private fun onRaw(raw: Float?) {
+        if (!cameraOn) return
+        val now = SystemClock.elapsedRealtime()
+        if (raw == null) {
+            // 얼굴을 1초 이상 못 찾으면 흐림 해제
+            if (now - lastSeen > 1000) {
+                smoothedRaw = null
+                overlay.setLevel(0f)
+                reading.value = Reading(watching = true)
+            }
+            return
+        }
+        lastSeen = now
+        val s = smoothedRaw?.let { it + 0.35f * (raw - it) } ?: raw
+        smoothedRaw = s
+        val cm = s * prefs.calibration
+        // 기준 거리에서 흐려지기 시작해 10cm 더 가까우면 최대
+        val t = ((prefs.thresholdCm - cm) / 10f).coerceIn(0f, 1f)
+        val level = if (blurAllowed) t else 0f
+        overlay.setLevel(level)
+        reading.value = Reading(cm, s, watching = true, blurring = level > 0f)
+    }
+
+    private fun startCamera() {
+        cameraOn = true
+        val future = ProcessCameraProvider.getInstance(this)
+        future.addListener({
+            if (!cameraOn) return@addListener
+            try {
+                val p = future.get()
+                provider = p
+                val a = ImageAnalysis.Builder()
+                    .setResolutionSelector(
+                        ResolutionSelector.Builder()
+                            .setResolutionStrategy(
+                                ResolutionStrategy(Size(640, 480), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                            ).build()
+                    )
+                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                    .setTargetRotation(displayRotation())
+                    .build()
+                a.setAnalyzer(executor, analyzer)
+                p.unbindAll()
+                val cam = p.bindToLifecycle(this, CameraSelector.DEFAULT_FRONT_CAMERA, a)
+                analyzer.focalRatio = focalRatio(cam.cameraInfo)
+                analysis = a
+                reading.value = Reading(watching = true)
+            } catch (e: Exception) {
+                Log.e(TAG, "camera bind failed", e)
+                cameraOn = false
+            }
+        }, ContextCompat.getMainExecutor(this))
+    }
+
+    private fun stopCamera() {
+        cameraOn = false
+        provider?.unbindAll()
+        analysis?.clearAnalyzer()
+        analysis = null
+        smoothedRaw = null
+        overlay.setLevel(0f)
+        reading.value = Reading()
+    }
+
+    @OptIn(ExperimentalCamera2Interop::class)
+    private fun focalRatio(info: CameraInfo): Float = try {
+        val c = Camera2CameraInfo.from(info)
+        val f = c.getCameraCharacteristic(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.firstOrNull()
+        val s = c.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
+        if (f != null && s != null && f > 0f) f / max(s.width, s.height)
+        else FaceDistanceAnalyzer.DEFAULT_FOCAL_RATIO
+    } catch (e: Exception) {
+        FaceDistanceAnalyzer.DEFAULT_FOCAL_RATIO
+    }
+
+    private fun displayRotation(): Int =
+        getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.rotation
+            ?: Surface.ROTATION_0
+
+    private fun homePackage(): String? =
+        packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName
+
+    private fun buildNotification() = run {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(
+            NotificationChannel(CHANNEL, "화면 거리 지키기", NotificationManager.IMPORTANCE_LOW)
+        )
+        val pi = PendingIntent.getActivity(
+            this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE
+        )
+        NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_eye)
+            .setContentTitle("눈지킴이가 화면 거리를 지키고 있어요")
+            .setContentText("선택한 앱을 쓸 때만 카메라가 켜져요")
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .build()
+    }
+
+    override fun onDestroy() {
+        running.value = false
+        reading.value = Reading()
+        cameraOn = false
+        provider?.unbindAll()
+        if (::overlay.isInitialized) overlay.setLevel(0f)
+        if (::analyzer.isInitialized) analyzer.close()
+        executor.shutdown()
+        super.onDestroy()
+    }
+}

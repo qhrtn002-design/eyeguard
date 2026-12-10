@@ -1,0 +1,25 @@
+# 빌드 결과물 (APK는 GitHub Releases에 올립니다)
+*.apk
+*.aab
+build/
+.gradle/
+.kotlin/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 내 PC 전용 설정 (SDK 경로 등)
+local.properties
+
+# 서명 키 — 절대 올리지 마세요
+*.jks
+*.keystore
+keystore.properties
+
+# IDE
+.idea/
+*.iml
+
+# OS
+.DS_Store
+Thumbs.db

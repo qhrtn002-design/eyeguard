@@ -1,0 +1,214 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg"
+    android:fitsSystemWindows="true">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:padding="20dp">
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="@string/app_name"
+            android:textColor="@color/fg"
+            android:textSize="30sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="유튜브나 게임을 볼 때 얼굴이 화면에 너무 가까워지면 화면이 뿌옇게 흐려져요."
+            android:textColor="@color/muted"
+            android:textSize="15sp" />
+
+        <!-- 실시간 거리 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:background="@drawable/card"
+            android:orientation="vertical"
+            android:padding="18dp">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="지금 화면과의 거리"
+                android:textColor="@color/muted"
+                android:textSize="13sp" />
+
+            <TextView
+                android:id="@+id/tvDistance"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:fontFeatureSettings="tnum"
+                android:text="--"
+                android:textColor="@color/accent"
+                android:textSize="44sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/tvStatus"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="꺼져 있어요"
+                android:textColor="@color/fg"
+                android:textSize="15sp" />
+        </LinearLayout>
+
+        <Button
+            android:id="@+id/btnToggle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:minHeight="56dp"
+            android:text="지키기 시작"
+            android:textSize="17sp" />
+
+        <!-- 권한 -->
+        <TextView
+            style="@style/SectionTitle"
+            android:text="처음 한 번만 허용하면 돼요" />
+
+        <Button
+            android:id="@+id/btnCamera"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="1. 카메라 허용하기" />
+
+        <Button
+            android:id="@+id/btnOverlay"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="2. 다른 앱 위에 표시 허용하기" />
+
+        <Button
+            android:id="@+id/btnUsage"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="3. 사용 정보 접근 허용하기" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="2번, 3번은 설정 화면이 열리면 목록에서 '눈지킴이'를 찾아 켜고 뒤로 돌아오세요."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <!-- 거리 설정 -->
+        <TextView
+            style="@style/SectionTitle"
+            android:text="거리 설정" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="기준 거리"
+                android:textColor="@color/fg" />
+
+            <SeekBar
+                android:id="@+id/seekThreshold"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:max="45"
+                android:min="20" />
+
+            <TextView
+                android:id="@+id/tvThreshold"
+                android:layout_width="56dp"
+                android:layout_height="wrap_content"
+                android:gravity="end"
+                android:text="30cm"
+                android:textColor="@color/fg"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <RadioGroup
+            android:id="@+id/groupAge"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="horizontal">
+
+            <RadioButton
+                android:id="@+id/radioChild"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="어린이" />
+
+            <RadioButton
+                android:id="@+id/radioAdult"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="16dp"
+                android:text="어른" />
+        </RadioGroup>
+
+        <Button
+            android:id="@+id/btnCalibrate"
+            style="@style/Widget.Material3.Button.TonalButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="30cm 보정하기" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="지키기를 켠 상태에서 자로 얼굴과 화면을 정확히 30cm 떨어뜨리고 누르세요. 사용할 아이가 직접 하면 가장 정확해요."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
+        <!-- 적용할 앱 -->
+        <TextView
+            style="@style/SectionTitle"
+            android:text="흐림을 적용할 앱" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchAll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="모든 앱에서 작동"
+            android:textColor="@color/fg" />
+
+        <TextView
+            android:id="@+id/tvApps"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:textColor="@color/fg"
+            android:textSize="15sp" />
+
+        <Button
+            android:id="@+id/btnPick"
+            style="@style/Widget.Material3.Button.OutlinedButton"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="앱 고르기" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="20dp"
+            android:text="카메라 영상은 기기 안에서 거리 계산에만 쓰고 저장하거나 전송하지 않아요. 선택한 앱이 화면에 떠 있을 때만 카메라가 켜져요."
+            android:textColor="@color/muted"
+            android:textSize="12sp" />
+    </LinearLayout>
+</ScrollView>

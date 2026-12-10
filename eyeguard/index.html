@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>눈지킴이 거리센서</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Jua&family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+/* Layout: 상단 거리 게이지 바 + 가운데 읽기 화면(흐려지는 대상) + 하단 설정 시트 */
+:root{
+  --bg:#eef5f4; --surface:#ffffff; --fg:#17312f; --muted:#5b7471;
+  --accent:#1f8a7a; --accent-soft:#d3ece7; --warn:#e0912a; --bad:#d4553f;
+  --line:#cfe0dd;
+  --font-display:"Jua","Noto Sans KR",system-ui,sans-serif;
+  --font-body:"Noto Sans KR",system-ui,-apple-system,"Segoe UI",sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){:root{
+  --bg:#0f1c1b; --surface:#172826; --fg:#e3efed; --muted:#93aaa6;
+  --accent:#4cc3ae; --accent-soft:#1d3a36; --warn:#f0ac4b; --bad:#ef7a64;
+  --line:#28403d; color-scheme:dark;
+}}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:16px/1.7 var(--font-body);
+  padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right));
+  padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+[hidden]{display:none!important}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+.wrap{max-width:720px;margin:0 auto;display:flex;flex-direction:column;gap:16px;padding-block:16px 140px}
+
+/* 거리 게이지 */
+.gauge{position:sticky;top:env(safe-area-inset-top);z-index:5;background:var(--surface);border:1px solid var(--line);
+  border-radius:16px;padding:12px 16px;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center}
+.dist{font-family:var(--font-display);font-size:2rem;line-height:1;font-variant-numeric:tabular-nums;min-width:4.2ch}
+.dist small{font-size:1rem;color:var(--muted);margin-left:2px}
+.track{position:relative;height:10px;border-radius:5px;background:linear-gradient(90deg,var(--bad) 0 25%,var(--warn) 25% 40%,var(--accent) 40% 100%);opacity:.85}
+.track i{position:absolute;top:-5px;width:4px;height:20px;border-radius:2px;background:var(--fg);transform:translateX(-50%);transition:left .15s}
+.track b{position:absolute;top:14px;font-size:.7rem;color:var(--muted);font-weight:500;transform:translateX(-50%);white-space:nowrap}
+.pill{font-size:.85rem;font-weight:700;padding:4px 10px;border-radius:999px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.pill.near{background:color-mix(in srgb,var(--bad) 18%,transparent);color:var(--bad)}
+.pill.idle{background:var(--line);color:var(--muted)}
+
+/* 읽기 화면 */
+#content{background:var(--surface);border:1px solid var(--line);border-radius:20px;padding:24px;transition:filter .25s linear}
+#content h1{font-family:var(--font-display);font-weight:400;font-size:1.9rem;margin:0 0 4px;text-wrap:balance}
+#content .meta{color:var(--muted);font-size:.9rem;margin:0 0 16px}
+#content p{margin:0 0 14px;max-width:62ch;font-size:1.08rem}
+.scene{width:100%;max-width:100%;aspect-ratio:16/7;border-radius:14px;margin:4px 0 18px;display:block}
+
+/* 가까울 때 안내 */
+#nudge{position:fixed;left:50%;top:45%;transform:translate(-50%,-50%);z-index:20;pointer-events:none;
+  background:var(--surface);color:var(--fg);border:2px solid var(--bad);border-radius:20px;padding:16px 22px;text-align:center;
+  font-family:var(--font-display);font-size:1.4rem;opacity:0;transition:opacity .3s;max-width:calc(100% - 32px)}
+#nudge small{display:block;font-family:var(--font-body);font-size:.9rem;color:var(--muted)}
+
+/* 하단 설정 시트 */
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:10;background:var(--surface);border-top:1px solid var(--line);
+  padding:12px max(16px,env(safe-area-inset-right)) calc(12px + env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
+.sheet-in{max-width:720px;margin:0 auto;display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}
+.sheet label{font-size:.9rem;color:var(--muted);display:flex;align-items:center;gap:8px;flex:1 1 220px}
+.sheet input[type=range]{flex:1;accent-color:var(--accent)}
+.sheet output{font-variant-numeric:tabular-nums;color:var(--fg);font-weight:700;min-width:4ch}
+.btn{border:1px solid var(--line);background:var(--bg);color:var(--fg);border-radius:12px;padding:8px 14px;font-size:.9rem}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:700}
+
+/* 카메라 미리보기 */
+#preview{position:fixed;right:max(16px,env(safe-area-inset-right));bottom:calc(120px + env(safe-area-inset-bottom));z-index:11;
+  width:120px;border-radius:12px;border:2px solid var(--line);transform:scaleX(-1);background:#000}
+
+/* 시작 화면 */
+#start{position:fixed;inset:0;z-index:30;background:var(--bg);display:flex;align-items:center;justify-content:center;
+  padding:24px max(16px,env(safe-area-inset-right)) 24px max(16px,env(safe-area-inset-left))}
+.start-card{max-width:440px;display:flex;flex-direction:column;gap:14px;text-align:center}
+.start-card h2{font-family:var(--font-display);font-weight:400;font-size:2.2rem;margin:0;line-height:1.2}
+.start-card p{margin:0;color:var(--muted)}
+.start-card .btn{font-size:1.1rem;padding:14px}
+#err{color:var(--bad);font-weight:500}
+@media (prefers-reduced-motion:reduce){#content,#nudge,.track i{transition:none}}
+</style>
+</head>
+<body>
+
+<div id="start">
+  <div class="start-card">
+    <h2>눈지킴이</h2>
+    <p>화면에 얼굴이 너무 가까이 오면 화면이 뿌옇게 흐려져요. 30cm 이상 떨어지면 다시 선명해집니다.</p>
+    <p style="font-size:.85rem">카메라 영상은 이 기기 안에서만 처리되고 어디에도 저장하거나 보내지 않아요.</p>
+    <button class="btn primary" id="go">카메라 켜고 시작하기</button>
+    <div id="loading" hidden>얼굴 인식 모델을 불러오는 중…</div>
+    <div id="err" hidden></div>
+  </div>
+</div>
+
+<div class="wrap">
+  <div class="gauge" aria-live="polite">
+    <div class="dist" id="dist">--<small>cm</small></div>
+    <div class="track" aria-hidden="true">
+      <i id="needle" style="left:0%"></i>
+      <b style="left:25%">20</b><b style="left:40%" id="thLabel">30</b><b style="left:100%;transform:translateX(-100%)">60cm</b>
+    </div>
+    <div class="pill idle" id="state">얼굴 찾는 중</div>
+  </div>
+
+  <article id="content">
+    <h1>달빛 도서관의 작은 여우</h1>
+    <p class="meta">테스트용 읽기 화면 · 화면에 가까이 다가가 보세요</p>
+    <svg class="scene" viewBox="0 0 320 140" role="img" aria-label="밤하늘 아래 언덕 위의 여우">
+      <rect width="320" height="140" fill="#24435f"/>
+      <circle cx="255" cy="38" r="20" fill="#f5e7a6"/>
+      <circle cx="40" cy="25" r="1.6" fill="#fff"/><circle cx="90" cy="45" r="1.2" fill="#fff"/><circle cx="150" cy="20" r="1.6" fill="#fff"/><circle cx="200" cy="60" r="1.1" fill="#fff"/><circle cx="300" cy="80" r="1.3" fill="#fff"/>
+      <path d="M0 110 Q80 80 160 105 T320 100 V140 H0Z" fill="#2f6b5f"/>
+      <path d="M0 125 Q100 105 200 122 T320 118 V140 H0Z" fill="#245448"/>
+      <g transform="translate(118 84)" fill="#e0823e">
+        <path d="M0 22 Q-2 6 10 2 L14 -8 L18 2 L24 -8 L26 4 Q34 10 30 22Z"/>
+        <path d="M30 18 Q50 10 52 24 Q44 20 32 24Z" fill="#f0a466"/>
+        <circle cx="14" cy="10" r="1.6" fill="#17312f"/><circle cx="22" cy="10" r="1.6" fill="#17312f"/>
+      </g>
+    </svg>
+    <p>숲 끝자락에는 밤에만 문을 여는 도서관이 있었어요. 달빛이 창문으로 스며들면 책장 사이로 은빛 먼지가 반짝였지요. 작은 여우 '도토'는 매일 밤 그곳에 들러 한 권씩 책을 골랐어요.</p>
+    <p>그런데 도토에게는 나쁜 버릇이 하나 있었어요. 재미있는 장면이 나오면 코끝이 책에 닿을 만큼 얼굴을 바짝 들이미는 거예요. 그럴 때마다 도서관 지기인 부엉이 할머니가 날개로 살짝 책을 밀어 주셨어요.</p>
+    <p>"도토야, 책과 네 눈 사이에는 네 팔 하나만큼의 거리가 필요하단다. 그래야 눈이 오래오래 별을 볼 수 있어." 도토는 고개를 끄덕이고 의자 등받이에 몸을 기댔어요.</p>
+    <p>그날 밤, 도토는 처음으로 책을 끝까지 편안하게 읽었어요. 창밖의 달도 한결 또렷하게 보였답니다. 도토는 내일 밤에도 팔 하나만큼 떨어져서 읽기로 부엉이 할머니와 약속했어요.</p>
+    <p>눈을 위한 20-20-20 약속: 20분마다, 20피트(약 6m) 떨어진 곳을, 20초 동안 바라봐요.</p>
+  </article>
+</div>
+
+<div id="nudge">조금만 뒤로 가 볼까요?<small>화면에서 30cm 이상 떨어지면 다시 선명해져요</small></div>
+
+<video id="preview" playsinline muted hidden></video>
+
+<div class="sheet">
+  <div class="sheet-in">
+    <label for="th">기준 거리 <input type="range" id="th" min="20" max="45" step="1" value="30"><output id="thOut">30cm</output></label>
+    <button class="btn" id="calib" title="휴대폰을 얼굴에서 정확히 30cm 떨어뜨리고 누르세요">30cm 보정</button>
+    <button class="btn" id="togglePrev">카메라 보기</button>
+    <button class="btn" id="pause">일시정지</button>
+  </div>
+</div>
+
+<script type="module">
+import { FaceLandmarker, FilesetResolver } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+
+const IRIS_MM = 11.7;          // 사람 홍채 지름은 나이·성별과 무관하게 거의 일정 (약 11.7mm)
+const DEFAULT_HFOV = 63;       // 휴대폰 전면 카메라 평균 수평 화각(도) — 보정 전 추정값
+const MAX_BLUR = 16;           // px
+const $ = id => document.getElementById(id);
+const video = $("preview");
+const store = {
+  get(k){ try { return localStorage.getItem(k); } catch { return null; } },
+  set(k,v){ try { localStorage.setItem(k,v); } catch {} }
+};
+
+let threshold = Number(store.get("eg.th")) || 30;
+let focalScale = Number(store.get("eg.focal")) || 0;  // 보정된 초점거리(영상 너비 대비 비율)
+let landmarker, smoothed = null, lastIrisPx = 0, lastW = 0, paused = false, lastSeen = 0, lastTs = -1;
+
+$("th").value = threshold;
+updateThresholdUI();
+
+$("go").onclick = async () => {
+  $("go").disabled = true; $("err").hidden = true;
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false
+    });
+    video.srcObject = stream;
+    await video.play();
+    $("loading").hidden = false;
+    const fileset = await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+    landmarker = await FaceLandmarker.createFromOptions(fileset, {
+      baseOptions: {
+        modelAssetPath: "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO", numFaces: 1
+    });
+    $("start").hidden = true;
+    requestWakeLock();
+    loop();
+  } catch (e) {
+    console.error(e);
+    $("loading").hidden = true; $("go").disabled = false; $("err").hidden = false;
+    $("err").textContent = e && e.name === "NotAllowedError"
+      ? "카메라 권한이 거부됐어요. 브라우저 설정에서 카메라를 허용한 뒤 다시 눌러 주세요."
+      : location.protocol !== "https:" && location.hostname !== "localhost" && location.hostname !== "127.0.0.1"
+        ? "카메라는 https 주소나 localhost에서만 켤 수 있어요."
+        : "시작하지 못했어요: " + (e && e.message ? e.message : e);
+  }
+};
+
+function focalPx(w){
+  if (focalScale) return focalScale * w;
+  return w / (2 * Math.tan((DEFAULT_HFOV * Math.PI / 180) / 2));
+}
+
+function irisDiameterPx(lm, w, h){
+  // 왼쪽 홍채 468~472, 오른쪽 473~477 (중심 + 상하좌우 가장자리)
+  const d = (a,b) => Math.hypot((lm[a].x - lm[b].x) * w, (lm[a].y - lm[b].y) * h);
+  const left  = Math.max(d(469,471), d(470,472));
+  const right = Math.max(d(474,476), d(475,477));
+  return Math.max(left, right); // 고개를 돌려도 덜 찌그러진 쪽을 사용
+}
+
+function loop(){
+  requestAnimationFrame(loop);
+  if (paused || !landmarker || video.readyState < 2) return;
+  const now = performance.now();
+  if (now - lastTs < 66) return; // 약 15fps면 충분
+  lastTs = now;
+  const res = landmarker.detectForVideo(video, now);
+  const w = video.videoWidth, h = video.videoHeight;
+  if (res.faceLandmarks && res.faceLandmarks.length && res.faceLandmarks[0].length > 477) {
+    const iris = irisDiameterPx(res.faceLandmarks[0], w, h);
+    lastIrisPx = iris; lastW = w; lastSeen = now;
+    const cm = focalPx(w) * IRIS_MM / iris / 10;
+    smoothed = smoothed == null ? cm : smoothed + 0.3 * (cm - smoothed);
+    render(smoothed);
+  } else if (now - lastSeen > 800) {
+    smoothed = null; render(null);
+  }
+}
+
+function render(cm){
+  const content = $("content");
+  if (cm == null) {
+    $("dist").innerHTML = "--<small>cm</small>";
+    $("state").className = "pill idle"; $("state").textContent = "얼굴 없음";
+    content.style.filter = ""; $("nudge").style.opacity = 0;
+    return;
+  }
+  $("dist").innerHTML = Math.round(cm) + "<small>cm</small>";
+  $("needle").style.left = Math.min(100, Math.max(0, (cm / 60) * 100)) + "%";
+  // 기준보다 가까워지면 서서히 흐려지고, 기준-10cm에서 최대
+  const t = Math.min(1, Math.max(0, (threshold - cm) / 10));
+  content.style.filter = t > 0 ? `blur(${(t * MAX_BLUR).toFixed(1)}px) brightness(${(1 - t * 0.15).toFixed(2)})` : "";
+  $("nudge").style.opacity = t > 0.35 ? 1 : 0;
+  const near = cm < threshold;
+  $("state").className = "pill" + (near ? " near" : "");
+  $("state").textContent = near ? "너무 가까워요" : "좋은 거리";
+}
+
+function updateThresholdUI(){
+  $("thOut").textContent = threshold + "cm";
+  $("thLabel").textContent = threshold;
+  $("thLabel").style.left = (threshold / 60 * 100) + "%";
+  $("nudge").querySelector("small").textContent = `화면에서 ${threshold}cm 이상 떨어지면 다시 선명해져요`;
+}
+
+$("th").oninput = e => { threshold = Number(e.target.value); store.set("eg.th", threshold); updateThresholdUI(); };
+
+$("calib").onclick = () => {
+  if (!lastIrisPx || performance.now() - lastSeen > 500) { flash($("calib"), "얼굴이 안 보여요"); return; }
+  // 지금 정확히 30cm라고 가정하고 초점거리를 역산
+  focalScale = (300 * lastIrisPx / IRIS_MM) / lastW;
+  store.set("eg.focal", focalScale);
+  smoothed = 30;
+  flash($("calib"), "보정 완료");
+};
+
+$("togglePrev").onclick = () => {
+  video.hidden = !video.hidden;
+  $("togglePrev").textContent = video.hidden ? "카메라 보기" : "카메라 숨기기";
+};
+
+$("pause").onclick = () => {
+  paused = !paused;
+  $("pause").textContent = paused ? "다시 시작" : "일시정지";
+  if (paused) { smoothed = null; render(null); $("state").textContent = "일시정지"; }
+};
+
+function flash(btn, msg){
+  const old = btn.textContent; btn.textContent = msg; btn.disabled = true;
+  setTimeout(() => { btn.textContent = old; btn.disabled = false; }, 1400);
+}
+
+async function requestWakeLock(){
+  try { await navigator.wakeLock?.request("screen"); } catch {}
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) requestWakeLock(); });
+</script>
+</body>
+</html>
