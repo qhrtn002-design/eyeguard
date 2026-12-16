@@ -58,6 +58,12 @@ class GuardService : LifecycleService() {
         private const val CHANNEL = "guard"
         private const val NOTIF_ID = 1
 
+        /** 얼굴이 이만큼 안 보이면 흐림을 푼다 (잠깐 고개를 돌린 것으로 본다) */
+        private const val FACE_LOST_MS = 1000L
+
+        /** '얼굴이 안 보이면 흐리기'를 켰을 때, 이만큼 안 보이면 가린 것으로 보고 흐린다 */
+        private const val NO_FACE_BLUR_MS = 3000L
+
         val reading = MutableStateFlow(Reading())
         val running = MutableStateFlow(false)
 
@@ -137,8 +143,13 @@ class GuardService : LifecycleService() {
         if (!cameraOn) return
         val now = SystemClock.elapsedRealtime()
         if (estimate == null) {
-            // 얼굴을 1초 이상 못 찾으면 흐림 해제
-            if (now - lastSeen > 1000) {
+            val missing = now - lastSeen
+            if (blurAllowed && prefs.blurWhenNoFace && missing > NO_FACE_BLUR_MS) {
+                // 카메라를 가리거나 얼굴을 피해서 흐림을 빠져나가지 못하게 한다
+                smoothedRaw = null
+                overlay.setLevel(1f, BlurOverlay.Reason.NO_FACE)
+                reading.value = Reading(watching = true, blurring = true)
+            } else if (missing > FACE_LOST_MS) {
                 smoothedRaw = null
                 overlay.setLevel(0f)
                 reading.value = Reading(watching = true)
@@ -162,6 +173,8 @@ class GuardService : LifecycleService() {
 
     private fun startCamera() {
         cameraOn = true
+        // 카메라와 모델이 준비되는 동안 '얼굴 없음'으로 흐려지지 않도록 지금부터 센다
+        lastSeen = SystemClock.elapsedRealtime()
         val future = ProcessCameraProvider.getInstance(this)
         future.addListener({
             if (!cameraOn) return@addListener

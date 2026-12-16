@@ -29,6 +29,14 @@ class Prefs(context: Context) {
         get() = sp.getInt("eyeIrisSamples", 0)
         set(v) = sp.edit().putInt("eyeIrisSamples", v).apply()
 
+    /**
+     * 켜면 대상 앱을 쓰는 중에 얼굴이 몇 초 동안 안 보일 때도 흐린다.
+     * 손가락으로 카메라를 가리거나 폰을 비스듬히 들어 피하는 것을 막는다.
+     */
+    var blurWhenNoFace: Boolean
+        get() = sp.getBoolean("blurWhenNoFace", true)
+        set(v) = sp.edit().putBoolean("blurWhenNoFace", v).apply()
+
     /** 켜면 홈 화면을 뺀 모든 앱에서 작동 */
     var allApps: Boolean
         get() = sp.getBoolean("allApps", false)

@@ -177,6 +177,21 @@
             android:textColor="@color/muted"
             android:textSize="13sp" />
 
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switchNoFace"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:text="얼굴이 안 보여도 흐리기"
+            android:textColor="@color/fg" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="카메라를 손으로 가리거나 얼굴을 피하면 3초 뒤 화면이 흐려져요. 폰을 내려놓고 소리만 들을 때도 흐려지지만 소리는 계속 나와요."
+            android:textColor="@color/muted"
+            android:textSize="13sp" />
+
         <!-- 적용할 앱 -->
         <TextView
             style="@style/SectionTitle"

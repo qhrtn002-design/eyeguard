@@ -46,3 +46,33 @@
 - **정확도**: 홍채 지름(평균 11.7mm, 개인차 약 ±0.5mm)을 기준으로 계산해서 나이와 상관없이 보정 없이 잴 수 있습니다. 홍채 개인차로 생기는 오차는 약 ±4%(30cm에서 ±1.3cm)이고, 실제 기기별 정확도는 아직 측정 전입니다. 기기의 카메라 초점거리 정보가 부정확한 일부 기기에서는 30cm 미세 조정이 도움이 돼요.
 - **대체 측정**: 찡그리거나 안경에 빛이 반사되거나 멀어서 홍채가 작게 보이면, 두 눈 사이 거리로 대신 잽니다. 두 눈 사이 거리는 사람마다 달라서, 홍채가 잘 보일 때 그 사람의 '두 눈 사이 ÷ 홍채' 비율을 몇 초 만에 스스로 배워 둡니다. 설정 화면 거리 아래에 지금 어떤 방식으로 재는지 표시돼요.
 - **아이폰**: iOS는 다른 앱 위에 화면을 덮는 것을 허용하지 않아 같은 방식으로 만들 수 없습니다.
+
+## 명령줄 빌드와 테스트
+
+Android Studio 없이도 JDK 17 이상만 있으면 빌드할 수 있어요. (Gradle은 `gradlew`가 알아서 받습니다)
+
+```powershell
+cd eyeguard-android
+.\gradlew.bat testDebugUnitTest assembleDebug   # 단위 테스트 + 테스트용 APK
+python ..\scripts\check_16kb.py app\build\outputs\apk\debug\app-debug.apk   # 16KB 페이지 호환 검사
+```
+
+GitHub에 push하면 같은 검사가 자동으로 돌고, 테스트용 APK가 Actions 실행 결과에 첨부됩니다.
+
+## 구글 플레이용 릴리스 빌드
+
+1. 서명 키를 **한 번만** 만듭니다. 비밀번호는 직접 정하세요.
+   ```powershell
+   keytool -genkeypair -v -keystore eyeguard-release.jks -alias eyeguard -keyalg RSA -keysize 4096 -validity 10000
+   ```
+2. `eyeguard-android/keystore.properties` 파일을 만듭니다. (저장소에 올라가지 않아요)
+   ```properties
+   storeFile=eyeguard-release.jks
+   storePassword=정한 비밀번호
+   keyAlias=eyeguard
+   keyPassword=정한 비밀번호
+   ```
+3. `.\gradlew.bat bundleRelease` → `app/build/outputs/bundle/release/app-release.aab`를 Play Console에 올립니다.
+
+> ⚠️ 키 파일(`.jks`)과 비밀번호를 잃어버리면 앱을 다시는 업데이트할 수 없어요. 클라우드 등 안전한 곳에 따로 백업하세요.
+> Play App Signing을 쓰면 이 키는 '업로드 키'가 되어, 잃어버려도 구글에 재설정을 요청할 수 있습니다.

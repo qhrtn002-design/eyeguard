@@ -77,6 +77,11 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "미세 조정을 지우고 자동 측정으로 돌아왔어요", Toast.LENGTH_SHORT).show()
         }
 
+        findViewById<SwitchCompat>(R.id.switchNoFace).apply {
+            isChecked = prefs.blurWhenNoFace
+            setOnCheckedChangeListener { _, on -> prefs.blurWhenNoFace = on }
+        }
+
         findViewById<SwitchCompat>(R.id.switchAll).apply {
             isChecked = prefs.allApps
             setOnCheckedChangeListener { _, on -> prefs.allApps = on; refresh() }
